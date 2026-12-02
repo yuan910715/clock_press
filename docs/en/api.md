@@ -215,7 +215,7 @@ The complete header list follows. A default value is the firmware default used o
 | `ntpServer` | String | NTP server hostname or IP address | `ntp2.aliyun.com` | `ntpServer` |
 | `ntpFailRestart` | Boolean integer | `1` enables restart after repeated NTP failures; `0` disables it. After at least one successful synchronization, 24 consecutive failed synchronization attempts restart the device; any successful synchronization resets the failure count | `1` | `ntpFailRestart` |
 | `displayRotation` | Enum integer | Display rotation: `0`=0°, `1`=90°, `2`=180°, `3`=270° | `0` | `displayRotation` |
-| `clockFace` | Enum integer | Current clock-face number, `1`–`27`; see the clock-face table | `1` | `clockFace` |
+| `clockFace` | Enum integer | Current clock-face number, `1`–`28`. See the clock-face table. | `1` | `clockFace` |
 | `language` | Enum integer | Configuration UI language: `0` Chinese, `1` English | `0` | `language` |
 | `totalYear` | Integer | Accumulated runtime, years component | `0` | Read-only |
 | `totalMonth` | Integer | Accumulated runtime, months component | `0` | Read-only |
@@ -231,7 +231,7 @@ The complete header list follows. A default value is the firmware default used o
 | `posix` | String | POSIX TZ string passed to the clock library | `<+8>-8` | `posix` |
 | `autoChange` | Enum integer | Automatic clock-face mode: `0` disabled, `1` sequential, `2` random; the schedule is controlled by `autoInterval` | `1` | `autoChange` |
 | `autoInterval` | Integer | Automatic clock-face interval in minutes; effective only when `autoChange` is not `0`. `0` means daily at 00:00; other valid values are multiples of 10 from `10` through `1440`. This HTTP field corresponds to the internal firmware setting `autoChangeInterval` | `0` | `autoInterval` |
-| `faceControl` | String | 27-character clock-face enable mask; left to right corresponds to faces 1–27, where `1` enables and `0` disables a face | 27 `1` characters | `faceControl` |
+| `faceControl` | String | 28-character mask for faces 1–28, in order from left to right. Use `1` to enable a face and `0` to disable it. | 28 `1` characters | `faceControl` |
 | `reversePhase` | Boolean integer | HUB75 clock phase: `1` inverted, `0` normal | `0` | `reversePhase` |
 | `nightMode` | Enum integer | Nighttime behavior: `0` none, `1` turn off the LED panel, `2` show the oversized clock | `2` | `nightMode` |
 | `superColor` | Integer | Oversized-clock color as a decimal RGB565 value, `0`–`65535` | `16936` | `superColor` |
@@ -270,7 +270,7 @@ A single request may include one or more fields. On success, the endpoint return
 | `ntpServer` | String | Valid NTP hostname or IP address | Synchronize immediately after changing the server |
 | `ntpFailRestart` | Boolean string | `0` or `1` | Restart after 24 consecutive NTP synchronization failures; failures are counted only after the device has synchronized successfully at least once |
 | `displayRotation` | Integer | `0`–`3` | Represent 0°, 90°, 180°, and 270°, respectively |
-| `clockFace` | Integer | `1`–`27` | Switch the current clock face |
+| `clockFace` | Integer | `1`–`28` | Switch the current clock face |
 | `language` | Integer | `0` or `1` | Change the configuration UI language; takes effect after reopening the configuration page |
 | `brightMethod` | Integer | `0`, `1`, or `2` | Automatic, scheduled, or fixed brightness |
 | `nightLevel` | Integer | `1`–`5` | Values outside the range are changed to `1` |
@@ -283,7 +283,7 @@ A single request may include one or more fields. On success, the endpoint return
 | `posix` | URL-encoded string | Valid POSIX TZ string | The firmware does not validate the syntax; validate it in the client using the regular expression below |
 | `autoChange` | Integer | `0`, `1`, or `2` | Disable, sequential, or random clock-face switching |
 | `autoInterval` | Integer | `0`, or a multiple of 10 from `10` through `1440` | Automatic clock-face interval in minutes; effective only when `autoChange` is not `0`, and `0` means daily at 00:00. This HTTP field corresponds to the internal firmware setting `autoChangeInterval` |
-| `faceControl` | 27-character string | Only `0` and `1` | Character N controls clock face N; enabling at least two faces is recommended |
+| `faceControl` | 28-character string | Only `0` and `1` | Character N controls clock face N. Enable at least two faces for automatic switching. |
 | `nightMode` | Integer | `0`, `1`, or `2` | No action, turn off the display, or show the oversized clock |
 | `superColor` | Decimal integer | `0`–`65535` | RGB565 color for the oversized clock |
 
@@ -346,7 +346,7 @@ Enable sequential automatic clock-face switching and allow only faces 1, 2, and 
 
 ```bash
 curl -i -X POST http://192.168.1.50/set \
-  --data "autoChange=1&faceControl=111000000000000000000000000"
+  --data "autoChange=1&faceControl=1110000000000000000000000000"
 ```
 
 Change the clock face sequentially every 180 minutes:
@@ -441,7 +441,7 @@ After this call, the device is no longer reachable at its previous IP address an
 | 11 | Minecraft-Torch | 25 | GTA VI |
 | 12 | Coffee | 26 | Zelda-Sunrise |
 | 13 | Pepsi | 27 | Particle Time |
-| 14 | Pikachu |  |  |
+| 14 | Pikachu | 28 | Custom |
 
 <style>
 /* Use a wider content area for the API page while retaining the right-hand outline. */

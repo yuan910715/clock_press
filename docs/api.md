@@ -215,7 +215,7 @@ version: 4.2
 | `ntpServer` | 字符串 | NTP 服务器主机名或 IP | `ntp2.aliyun.com` | `ntpServer` |
 | `ntpFailRestart` | 布尔整数 | `1` 启用 NTP 连续失败自动重启，`0` 禁用；设备至少成功同步过一次后，连续 24 次同步失败会重启，任意一次成功同步都会清零失败计数 | `1` | `ntpFailRestart` |
 | `displayRotation` | 枚举整数 | 屏幕旋转：`0`=0°、`1`=90°、`2`=180°、`3`=270° | `0` | `displayRotation` |
-| `clockFace` | 枚举整数 | 当前表盘编号，`1`～`27`，详见表盘编号表 | `1` | `clockFace` |
+| `clockFace` | 枚举整数 | 当前表盘编号，`1`～`28`，详见表盘编号表 | `1` | `clockFace` |
 | `language` | 枚举整数 | 配置页语言：`0` 中文、`1` English | `0` | `language` |
 | `totalYear` | 整数 | 累计运行年数 | `0` | 只读 |
 | `totalMonth` | 整数 | 累计运行月数 | `0` | 只读 |
@@ -231,7 +231,7 @@ version: 4.2
 | `posix` | 字符串 | 实际交给时钟库的 POSIX TZ 字符串 | `<+8>-8` | `posix` |
 | `autoChange` | 枚举整数 | 自动换表盘方式：`0` 关闭、`1` 顺序、`2` 随机；执行计划由 `autoInterval` 决定 | `1` | `autoChange` |
 | `autoInterval` | 整数 | 自动换表盘间隔，单位为分钟；仅在 `autoChange` 非 `0` 时生效。`0` 表示每天 00:00，其他合法值为 `10`～`1440` 且必须是 10 的倍数。对应固件内部配置 `autoChangeInterval` | `0` | `autoInterval` |
-| `faceControl` | 字符串 | 27 位表盘启用掩码；从左至右对应表盘 1～27，`1` 启用、`0` 禁用 | 27 个 `1` | `faceControl` |
+| `faceControl` | 字符串 | 28 位表盘启用掩码，从左至右对应表盘 1～28，`1` 启用、`0` 禁用 | 28 个 `1` | `faceControl` |
 | `reversePhase` | 布尔整数 | HUB75 时钟相位：`1` 反相、`0` 正常 | `0` | `reversePhase` |
 | `nightMode` | 枚举整数 | 夜间策略：`0` 无、`1` 关闭 LED、`2` 显示超大时钟 | `2` | `nightMode` |
 | `superColor` | 整数 | 超大时钟颜色，RGB565 十进制值，`0`～`65535` | `16936` | `superColor` |
@@ -270,7 +270,7 @@ displayBright=180&use24hFormat=1
 | `ntpServer` | 字符串 | 有效 NTP 主机名/IP | 修改后立即同步 |
 | `ntpFailRestart` | 布尔字符串 | `0` 或 `1` | 是否在 NTP 连续 24 次同步失败后自动重启；只有设备至少成功同步过一次后才开始累计失败次数 |
 | `displayRotation` | 整数 | `0`～`3` | 分别表示 0°、90°、180°、270° |
-| `clockFace` | 整数 | `1`～`27` | 切换当前表盘 |
+| `clockFace` | 整数 | `1`～`28` | 切换当前表盘 |
 | `language` | 整数 | `0` 或 `1` | 修改配置页语言；重新打开配置页面后生效 |
 | `brightMethod` | 整数 | `0`、`1`、`2` | 自动、定时、固定亮度 |
 | `nightLevel` | 整数 | `1`～`5` | 超出范围会被改为 `1` |
@@ -283,7 +283,7 @@ displayBright=180&use24hFormat=1
 | `posix` | URL 编码字符串 | 合法 POSIX TZ | 固件不校验语法，需自行校验，具体请参考后续正则表达式 |
 | `autoChange` | 整数 | `0`、`1`、`2` | 关闭 / 顺序 / 随机换表盘 |
 | `autoInterval` | 整数 | `0`，或 `10`～`1440` 内 10 的倍数 | 自动换表盘间隔，单位为分钟；仅在 `autoChange` 非 `0` 时生效，`0` 表示每天 00:00。对应固件内部配置 `autoChangeInterval` |
-| `faceControl` | 27 字符字符串 | 仅使用 `0`、`1` | 第 N 位控制第 N 个表盘；建议至少启用两个表盘 |
+| `faceControl` | 28 字符字符串 | 仅使用 `0`、`1` | 第 N 位控制第 N 个表盘，建议至少启用两个表盘 |
 | `nightMode` | 整数 | `0`、`1`、`2` | 无策略 / 关屏 / 超大时钟 |
 | `superColor` | 十进制整数 | `0`～`65535` | 超大时钟 RGB565 颜色 |
 
@@ -346,7 +346,7 @@ curl -i -X POST http://192.168.1.50/set \
 
 ```bash
 curl -i -X POST http://192.168.1.50/set \
-  --data "autoChange=1&faceControl=111000000000000000000000000"
+  --data "autoChange=1&faceControl=1110000000000000000000000000"
 ```
 
 每 180 分钟顺序更换一次表盘：
@@ -441,7 +441,7 @@ curl -i -X POST http://192.168.1.50/erase
 | 11 | Minecraft-Torch | 25 | GTA VI |
 | 12 | Coffee | 26 | Zelda-Sunrise |
 | 13 | Pepsi | 27 | Particle Time |
-| 14 | Pikachu |  |  |
+| 14 | Pikachu | 28 | Custom |
 
 <style>
 /* API 页面使用更宽的正文区域，同时保留右侧目录。 */

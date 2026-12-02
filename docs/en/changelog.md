@@ -39,6 +39,9 @@
 
 ## Changelog for firmware
 
+### 2026.12.2  v4.4
+- Add clockface:Custom
+
 ### 2026.8.23 v4.31
 - Pac Man: When there are 8 or fewer beans remaining, there is an 80% probability of using a breadth-first search algorithm to avoid going without a bean for an extended period
 - World Map: Fixed an issue where a miscalculation of the day/night line caused by an error in calculating the solar declination
