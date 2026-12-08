@@ -26,7 +26,7 @@ This document covers two independent API categories:
 | Category | Service Location | Base URL | Response Format | CORS | Primary Use |
 | --- | --- | --- | --- | --- | --- |
 | Cloud Discovery API | Public server | `https://topyuan.top/clock/findapi` | JSON response body | Allows any origin: `*` | Obtain a clock's local IP address by matching its public egress IP |
-| Device API | Clock ESP32 | `http://<clock-local-ip>` | Configuration data in HTTP response headers; response body is usually empty | No CORS headers | Read configuration, change settings, read ADC values, restart the device, or erase Wi-Fi credentials |
+| Device API | Clock ESP32 | `http://<clock-local-ip>` | Configuration data in HTTP response headers. The response body is usually empty. | No CORS headers | Read configuration, change settings, upload custom clock faces, read ADC values, restart the device, or erase Wi-Fi credentials |
 
 Recommended call sequence: first request the Cloud Discovery API to obtain candidate `localIp` values, then request `http://<localIp>/get` or another Device API endpoint from the current local network.
 
@@ -141,7 +141,7 @@ This section and all subsequent device endpoints are served by the clock's ESP32
 - Port: `80`
 - Transport: HTTP; HTTPS is not supported
 - Authentication: none
-- Write format: `application/x-www-form-urlencoded`; JSON request bodies are not supported
+- `/set` accepts `application/x-www-form-urlencoded` form data. Custom clock face uploads use a binary `application/octet-stream` request body. JSON request bodies are unsupported.
 - Successful response: read and control endpoints usually return `204 No Content` with an empty body
 - Character encoding: string parameters use UTF-8 and must be URL-encoded
 - CORS: the firmware does not return CORS headers
@@ -163,6 +163,8 @@ All paths in the following table are relative to `http://<clock-local-ip>`:
 | `GET` | `/read?pin=<GPIO>` | Read the ADC value of a specified GPIO | `204`; result is in the `pin` response header |
 | `POST` | `/restart` | Restart the device immediately | `204`; the connection then closes |
 | `POST` | `/erase` | Erase the Wi-Fi SSID and password, then restart | `204`; the connection then closes |
+| `POST` | `/custom-clockface/slot` | Upload a `.cwf` file and select clock face 28 (`Custom`) | `204`, no response body |
+| `DELETE` | `/custom-clockface/slot` | Delete the saved custom clock face and restore the default appearance of clock face 28 (`Custom`) | `204`, no response body |
 
 ### 3.4 Important Compatibility Notes
 
@@ -424,7 +426,142 @@ curl -i -X POST http://192.168.1.50/erase
 
 After this call, the device is no longer reachable at its previous IP address and returns to the Wi-Fi provisioning flow. This is a destructive operation and should require confirmation before it is executed.
 
-## 9. Clock-Face Numbers
+## 9. Upload a Custom Clock Face `POST /custom-clockface/slot`
+
+This endpoint is available on ClockWise Plus firmware version 4.4 and later. A successful upload saves the clock face to non-volatile storage (NVS), replaces the previously saved custom clock face, and selects clock face 28 (`Custom`).
+
+### 9.1 Request
+
+- Send the request to `http://<clock-local-ip>/custom-clockface/slot`.
+- Include `Content-Type: application/octet-stream` and `X-Clockface-Editor: 1`. Set `Content-Length` to the exact file size in bytes.
+- Send the complete raw bytes of the `.cwf` file as the request body. No Base64 encoding or form wrapper is required.
+- `X-Clockface-Editor` is a fixed request header and provides no authentication. This endpoint is intended for local network clients and follows the CORS policy in Section 3.
+
+```bash
+curl -i http://192.168.1.50/custom-clockface/slot \
+  -H "Content-Type: application/octet-stream" \
+  -H "X-Clockface-Editor: 1" \
+  --data-binary "@clockface.cwf"
+```
+
+`curl` automatically uses `POST` and sets `Content-Length`.
+
+### 9.2 Response
+
+A successful request returns `204 No Content` with an empty response body. If the response also includes `X-Clockface-Deferred: 1`, the clock face was saved and selected and will appear after large-digit night mode ends.
+
+Error responses contain one of the following `text/plain` codes.
+
+| Status | Response Body | Meaning |
+| --- | --- | --- |
+| `400` | `invalid_face` | The content type, file length, format version, field values, or CRC failed validation. |
+| `403` | `editor_required` | `X-Clockface-Editor` is missing or its value is invalid. The required value is `1`. |
+| `408` | `incomplete_upload` | The clock did not receive the declared number of bytes within its 3-second receive window, or the connection closed early. |
+| `503` | `device_busy` | The clock could not allocate enough memory for the upload. |
+| `507` | `storage_failed` | The clock could not save the clock face data. |
+| `507` | `selection_failed` | The clock face data was saved, but the clock could not save the selection of clock face 28. |
+
+## 10. `.cwf` Custom Clock Face File Format
+
+A `.cwf` file is a fixed-length binary file. Its background is a 64 × 64 indexed-color image with up to 256 RGB565 colors. The file also stores the font, position, colors, and animation settings. The clock renders the current time using those settings.
+
+### 10.1 Versions and File Sizes
+
+The editor exports `CWF4` when no ambient animation is selected or when Starlight, Snowfall, or Edge glow uses its default color. It exports `CWF5` for other animations or when the selected animation uses a custom color.
+
+| First 4 ASCII Bytes | Total Size (Bytes) | Purpose |
+| --- | --- | --- |
+| `CWF4` | `4626` | Uses built-in animation colors. |
+| `CWF5` | `4628` | Adds an animation color field and supports more animations. |
+
+The firmware can also read the earlier `CWF1`, `CWF2`, and `CWF3` formats, which are 4620, 4620, and 4624 bytes respectively. Some fields have different meanings in those versions. Third-party tools can use `CWF4` or `CWF5` to generate new files.
+
+### 10.2 Byte Layout
+
+Offsets are zero-based and relative to the start of the file. All multibyte integers are little-endian. Fields apply to both formats unless a version is specified.
+
+| Decimal Offset | Length (Bytes) | Field | Values and Meaning |
+| --- | --- | --- | --- |
+| `0` | `4` | Format identifier | The 4 ASCII bytes `CWF4` or `CWF5`. |
+| `4` | `1` | Time layout | `0` for one row and `2` for two rows. The legacy value `1` is still accepted and displays one row. |
+| `5` | `1` | Font ID | See the font table below. |
+| `6` | `1` | Animation ID | See the animation table below. |
+| `7` | `1` | Backing style | `0` for Off, `1` for Large, and `3` for Small. |
+| `8` | `512` | Background palette | Exactly 256 entries. Each entry is a little-endian `uint16` RGB565 value. Unused entries can be set to `0`. |
+| `520` | `4096` | Background pixels | Each byte is a palette index from `0` to `255`. Store the pixels row by row from the top-left corner. Pixel `(x, y)` is at offset `520 + y * 64 + x`. |
+| `4616` | `1` | Time center X | `0` to `63`, increasing to the right. |
+| `4617` | `1` | Time center Y | `0` to `63`, increasing downward. The clock clamps the rendered position based on the font and backing dimensions. |
+| `4618` | `2` | Time text color | RGB565. |
+| `4620` | `2` | Backing color | RGB565. Used when the backing is enabled. |
+| `4622` | `2` | Animation color | RGB565. Present only in `CWF5`. |
+| `4622` (`CWF4`) or `4624` (`CWF5`) | `4` | CRC-32 | Covers every byte before this field. Stored at the end of the file as a little-endian `uint32`. |
+
+### 10.3 Font and Animation IDs
+
+| Font ID | Font Name |
+| --- | --- |
+| `0` | Picopixel |
+| `1` | FreeSans Bold |
+| `2` | Atari |
+| `3` | Pixel 8 pt |
+| `4` | Pixel 7 pt |
+| `5` | Transformer |
+| `6` | FreeSans Bold Italic |
+| `7` | Classic LED |
+| `8` | FreeSans 20 pt, retained for older files |
+
+| Animation ID | Animation Name | Formats |
+| --- | --- | --- |
+| `0` | None | `CWF4`, `CWF5` |
+| `1` | Starlight | `CWF4`, `CWF5` |
+| `2` | Snowfall | `CWF4`, `CWF5` |
+| `3` | Edge glow | `CWF4`, `CWF5` |
+| `4` | Legacy digit rolling, retained for compatibility | `CWF4` |
+| `5` | Meteors | `CWF5` |
+| `6` | Water ripples | `CWF5` |
+| `7` | Aurora | `CWF5` |
+| `8` | Pixel hearts | `CWF5` |
+
+Digit rolling is part of the time display and remains enabled with animation ID `0`. In `CWF4`, the colors for Starlight, Snowfall, and Edge glow are `0xFFFF`, `0xE7FF`, and `0x66FF` respectively. In `CWF5`, the animation color comes from the file's animation color field.
+
+### 10.4 Color Encoding and CRC
+
+To convert RGB channels in the range `0` to `255` to RGB565, use `((R >> 3) << 11) | ((G >> 2) << 5) | (B >> 3)`. For example, pure red is `0xF800` and is written as the two bytes `00 F8`.
+
+CRC-32 uses the standard IEEE algorithm with reflected polynomial `0xEDB88320`, initial value `0xFFFFFFFF`, and final XOR `0xFFFFFFFF`. In this Python example, `payload` contains the file bytes from the format identifier through the last color field, before the CRC is appended.
+
+```python
+import struct
+import zlib
+
+cwf = payload + struct.pack("<I", zlib.crc32(payload))
+```
+
+## 11. Reset Clock Face 28 `DELETE /custom-clockface/slot`
+
+This endpoint deletes the custom clock face saved in NVS and restores the built-in appearance of clock face 28 (`Custom`). If clock face 28 is selected, the clock reloads its default appearance. If another clock face is selected, the default appearance will be shown the next time the clock switches to clock face 28.
+
+### 11.1 Request
+
+- Send the request to `http://<clock-local-ip>/custom-clockface/slot`.
+- Include `X-Clockface-Editor: 1`.
+- No query parameters or request body are required.
+
+```bash
+curl -i -X DELETE http://192.168.1.50/custom-clockface/slot \
+  -H "X-Clockface-Editor: 1"
+```
+
+### 11.2 Response
+
+A successful request returns `204 No Content` with an empty response body. If no custom clock face is saved, a successful request still returns `204`.
+
+| Status | Response Body (`text/plain`) | Meaning |
+| --- | --- | --- |
+| `403` | `editor_required` | `X-Clockface-Editor` is missing or its value is invalid. The required value is `1`. |
+| `507` | `reset_failed` | The clock could not clear the custom clock face data from NVS. |
+
+## 12. Clock-Face Numbers
 
 | Number | Clock Face | Number | Clock Face |
 | --- | --- | --- | --- |
@@ -536,10 +673,10 @@ After this call, the device is no longer reachable at its previous IP address an
 .vp-doc._clock_en_api table:nth-of-type(7) :is(th, td):nth-child(3) { min-width: 6rem; white-space: nowrap; }
 .vp-doc._clock_en_api table:nth-of-type(7) :is(th, td):nth-child(4) { min-width: 17rem; }
 
-.vp-doc._clock_en_api table:nth-of-type(8) :is(th, td):nth-child(1),
-.vp-doc._clock_en_api table:nth-of-type(8) :is(th, td):nth-child(3) { min-width: 5rem; white-space: nowrap; }
-.vp-doc._clock_en_api table:nth-of-type(8) :is(th, td):nth-child(2),
-.vp-doc._clock_en_api table:nth-of-type(8) :is(th, td):nth-child(4) { min-width: 9rem; white-space: nowrap; }
+.vp-doc._clock_en_api table:nth-of-type(14) :is(th, td):nth-child(1),
+.vp-doc._clock_en_api table:nth-of-type(14) :is(th, td):nth-child(3) { min-width: 5rem; white-space: nowrap; }
+.vp-doc._clock_en_api table:nth-of-type(14) :is(th, td):nth-child(2),
+.vp-doc._clock_en_api table:nth-of-type(14) :is(th, td):nth-child(4) { min-width: 9rem; white-space: nowrap; }
 
 /* Keep the field name visible while a table is scrolled horizontally on desktop. */
 @media (min-width: 768px) {

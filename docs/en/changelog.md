@@ -2,6 +2,9 @@
 
 ## Changelog for tutorial
 
+### 2026.12.8 v2.1
+- Custom clock face API
+
 ### 2026.8.4 v2.0  
 - Add API
 

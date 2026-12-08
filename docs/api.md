@@ -26,7 +26,7 @@ import ApiLayoutControls from './.vitepress/components/ApiLayoutControls.vue'
 | 类别 | 服务位置 | 基础地址 | 响应格式 | CORS | 主要用途 |
 | --- | --- | --- | --- | --- | --- |
 | 云端发现 API | 公网服务器 | `https://topyuan.top/clock/findapi` | JSON 响应体 | 允许任意来源 `*` | 根据公网出口 IP 获取时钟的局域网 IP |
-| 设备本地 API | 时钟 ESP32 | `http://<时钟的局域网 IP>` | 配置数据位于 HTTP Header，响应体通常为空 | 不返回 CORS Header | 读取配置、修改设置、读取 ADC、重启或清除 Wi-Fi |
+| 设备本地 API | 时钟 ESP32 | `http://<时钟的局域网 IP>` | 配置数据位于 HTTP Header，响应体通常为空 | 不返回 CORS Header | 读取配置、修改设置、上传自定义表盘、读取 ADC、重启或清除 Wi-Fi |
 
 推荐调用顺序：先请求云端发现 API 获得候选 `localIp`，然后在当前局域网内请求 `http://<localIp>/get` 等API
 
@@ -141,7 +141,7 @@ curl -i https://topyuan.top/clock/findapi
 - 端口：`80`
 - 传输协议：HTTP，不支持 HTTPS
 - 身份认证：无
-- 写入格式：`application/x-www-form-urlencoded`，表单类型提交请求，不支持 JSON 请求体
+- 写入格式：`/set` 使用 `application/x-www-form-urlencoded` 表单，自定义表盘上传使用 `application/octet-stream` 二进制请求体。两者均不接受 JSON 请求体
 - 成功响应：读取和控制接口通常返回 `204 No Content`，响应体为空
 - 字符编码：字符串参数使用 UTF-8，并进行 URL 编码
 - CORS：固件不返回 CORS Header
@@ -163,6 +163,8 @@ curl -i https://topyuan.top/clock/findapi
 | `GET` | `/read?pin=<GPIO>` | 读取指定 GPIO 的 ADC 值 | `204`，结果位于响应 Header `pin` |
 | `POST` | `/restart` | 立即重启设备 | `204`，随后连接断开 |
 | `POST` | `/erase` | 清除 Wi-Fi SSID/密码并重启 | `204`，随后连接断开 |
+| `POST` | `/custom-clockface/slot` | 上传 `.cwf` 并选中 28 号 Custom 表盘 | `204`，无响应体 |
+| `DELETE` | `/custom-clockface/slot` | 删除已保存的自定义表盘，恢复 28 号 Custom 的默认样式 | `204`，无响应体 |
 
 ### 3.4 重要兼容说明
 
@@ -424,7 +426,142 @@ curl -i -X POST http://192.168.1.50/erase
 
 调用后设备无法再通过原 IP 访问，并会重新进入 Wi-Fi 配网流程。这是破坏性操作，调用前应增加二次确认
 
-## 9. 表盘编号
+## 9. 上传自定义表盘 `POST /custom-clockface/slot`
+
+ClockWise Plus 4.4以上固件均支持此接口。上传成功后，表盘会保存到 NVS，覆盖原有的自定义表盘，并选中 28 号 `Custom`
+
+### 9.1 请求
+
+- 地址为 `http://<时钟的局域网 IP>/custom-clockface/slot`
+- 请求头必须包含 `Content-Type: application/octet-stream` 和 `X-Clockface-Editor: 1`，并通过 `Content-Length` 声明文件的准确字节数
+- 请求体直接发送 `.cwf` 文件的全部原始字节，无需 Base64 编码或添加表单包装
+- `X-Clockface-Editor` 是固定请求头，没有身份认证能力。接口适用于局域网客户端，沿用第 3 节的 CORS 约定
+
+```bash
+curl -i http://192.168.1.50/custom-clockface/slot \
+  -H "Content-Type: application/octet-stream" \
+  -H "X-Clockface-Editor: 1" \
+  --data-binary "@clockface.cwf"
+```
+
+`curl` 会自动使用 `POST` 并填写 `Content-Length`
+
+### 9.2 响应
+
+成功时返回 `204 No Content`，响应体为空。若同时带有 `X-Clockface-Deferred: 1`，表示表盘已保存并选中，退出夜间大字模式后才会显示
+
+错误响应体为 `text/plain`，内容是下表中的错误代码
+
+| 状态码 | 响应体 | 含义 |
+| --- | --- | --- |
+| `400` | `invalid_face` | 内容类型、文件长度、格式版本、字段值或 CRC 校验不符合要求 |
+| `403` | `editor_required` | `X-Clockface-Editor` 缺失或值不是 `1` |
+| `408` | `incomplete_upload` | 时钟未在接收阶段的 3 秒内读完声明的字节数，或连接提前断开 |
+| `503` | `device_busy` | 时钟无法分配上传所需的内存 |
+| `507` | `storage_failed` | 时钟写入表盘数据失败 |
+| `507` | `selection_failed` | 表盘数据已保存，但时钟未能保存切换到 28 号的设置 |
+
+## 10. `.cwf` 自定义表盘文件格式
+
+`.cwf` 是固定长度的二进制文件。背景是 64 × 64 的索引色像素图，最多使用 256 种 RGB565 颜色。时间的字体、位置、颜色和动画随文件保存，由时钟按当前时间绘制
+
+### 10.1 版本与长度
+
+制作页使用 `CWF4` 和 `CWF5`。无附加动画或以默认颜色使用星光、飘雪、边缘流光时，制作页导出 `CWF4`。选择其他动画，或所选动画的颜色与默认值不同时，导出 `CWF5`
+
+| 文件开头的 4 个 ASCII 字节 | 文件总长度（字节） | 用途 |
+| --- | --- | --- |
+| `CWF4` | `4626` | 使用内置动画颜色 |
+| `CWF5` | `4628` | 增加动画颜色字段，支持更多动画 |
+
+固件也能读取早期的 `CWF1`、`CWF2` 和 `CWF3`，长度分别为 4620、4620 和 4624 字节。这些版本的部分字段含义不同。第三方生成新文件时可使用下表所述的 `CWF4` 或 `CWF5`
+
+### 10.2 字节布局
+
+偏移从文件开头的 `0` 开始，所有多字节整数都用小端序。以下字段除标明版本差异外，两种格式通用。
+
+| 十进制偏移 | 长度（字节） | 字段 | 取值和含义 |
+| --- | --- | --- | --- |
+| `0` | `4` | 格式标识 | ASCII `CWF4` 或 `CWF5`，共 4 字节 |
+| `4` | `1` | 时间布局 | `0` 一行，`2` 两行。旧文件的 `1` 仍可读取，为一行布局 |
+| `5` | `1` | 字体编号 | 见下方字体列表 |
+| `6` | `1` | 动画编号 | 见下方动画列表 |
+| `7` | `1` | 底板样式 | `0` 关闭，`1` 大底板，`3` 小底板 |
+| `8` | `512` | 背景调色板 | 固定 256 项，每项为一个小端 `uint16` RGB565 值。不使用的项可填 `0` |
+| `520` | `4096` | 背景像素 | 每个字节是 `0`～`255` 的调色板索引，从左上角起逐行排列。坐标 `(x, y)` 对应偏移 `520 + y * 64 + x` |
+| `4616` | `1` | 时间中心 X | `0`～`63`，向右递增 |
+| `4617` | `1` | 时间中心 Y | `0`～`63`，向下递增。时钟会按字体和底板尺寸约束实际显示位置 |
+| `4618` | `2` | 时间文字颜色 | RGB565 |
+| `4620` | `2` | 底板颜色 | RGB565，底板关闭时不使用 |
+| `4622` | `2` | 动画颜色 | 仅 `CWF5` 有此字段，格式为 RGB565 |
+| `4622`（`CWF4`）或 `4624`（`CWF5`） | `4` | CRC-32 | 覆盖文件中此字段之前的全部字节，以小端 `uint32` 写在文件末尾 |
+
+### 10.3 字体与动画编号
+
+| 字体编号 | 字体名称 |
+| --- | --- |
+| `0` | Picopixel 像素 |
+| `1` | FreeSans 粗体 |
+| `2` | Atari 街机 |
+| `3` | 像素 8 pt |
+| `4` | 像素 7 pt |
+| `5` | 变形金刚数字 |
+| `6` | FreeSans 粗斜体 |
+| `7` | 经典点阵 |
+| `8` | FreeSans 20 pt，保留用于兼容旧文件 |
+
+| 动画编号 | 动画名称 | 适用格式 |
+| --- | --- | --- |
+| `0` | 无附加动画 | `CWF4`、`CWF5` |
+| `1` | 星光 | `CWF4`、`CWF5` |
+| `2` | 飘雪 | `CWF4`、`CWF5` |
+| `3` | 边缘流光 | `CWF4`、`CWF5` |
+| `4` | 旧版数字滚动选项，仅作兼容 | `CWF4` |
+| `5` | 流星 | `CWF5` |
+| `6` | 水波 | `CWF5` |
+| `7` | 极光 | `CWF5` |
+| `8` | 像素爱心 | `CWF5` |
+
+数字滚动属于时间显示，动画编号为 `0` 时也会保留。`CWF4` 的星光、飘雪、边缘流光颜色依次为 `0xFFFF`、`0xE7FF` 和 `0x66FF`。使用 `CWF5` 时，由文件中的动画颜色字段指定颜色
+
+### 10.4 颜色与 CRC 校验
+
+将范围为 `0`～`255` 的 RGB 分量转换为 RGB565 时，计算 `((R >> 3) << 11) | ((G >> 2) << 5) | (B >> 3)`。例如纯红为 `0xF800`，写入文件的两个字节是 `00 F8`
+
+CRC-32 使用标准 IEEE 算法，反射多项式为 `0xEDB88320`，初始值和最终异或值均为 `0xFFFFFFFF`。用 Python 生成时，`payload` 包含从格式标识到最后一个颜色字段的字节，尚未附加 CRC
+
+```python
+import struct
+import zlib
+
+cwf = payload + struct.pack("<I", zlib.crc32(payload))
+```
+
+## 11. 重置 28 号表盘 `DELETE /custom-clockface/slot`
+
+删除 NVS 中已保存的自定义表盘，恢复 28 号 `Custom` 的内置默认样式。当前选中 28 号时，时钟会重新加载默认样式。当前选中其他表盘时，等下次切换到 28 号再显示默认样式
+
+### 11.1 请求
+
+- 地址为 `http://<时钟的局域网 IP>/custom-clockface/slot`
+- 请求头必须包含 `X-Clockface-Editor: 1`
+- 无 Query 参数和请求体
+
+```bash
+curl -i -X DELETE http://192.168.1.50/custom-clockface/slot \
+  -H "X-Clockface-Editor: 1"
+```
+
+### 11.2 响应
+
+成功返回 `204 No Content`，响应体为空。没有已保存的自定义表盘时也可调用，成功同样返回 `204`
+
+| 状态码 | 响应体（`text/plain`） | 含义 |
+| --- | --- | --- |
+| `403` | `editor_required` | `X-Clockface-Editor` 缺失或值不是 `1` |
+| `507` | `reset_failed` | 时钟未能清除 NVS 中的自定义表盘数据 |
+
+## 12. 表盘编号
 
 | 编号 | 表盘 | 编号 | 表盘 |
 | --- | --- | --- | --- |
@@ -536,10 +673,10 @@ curl -i -X POST http://192.168.1.50/erase
 .vp-doc._clock_api table:nth-of-type(7) :is(th, td):nth-child(3) { min-width: 4.5rem; white-space: nowrap; }
 .vp-doc._clock_api table:nth-of-type(7) :is(th, td):nth-child(4) { min-width: 14rem; }
 
-.vp-doc._clock_api table:nth-of-type(8) :is(th, td):nth-child(1),
-.vp-doc._clock_api table:nth-of-type(8) :is(th, td):nth-child(3) { min-width: 4.5rem; white-space: nowrap; }
-.vp-doc._clock_api table:nth-of-type(8) :is(th, td):nth-child(2),
-.vp-doc._clock_api table:nth-of-type(8) :is(th, td):nth-child(4) { min-width: 9rem; white-space: nowrap; }
+.vp-doc._clock_api table:nth-of-type(14) :is(th, td):nth-child(1),
+.vp-doc._clock_api table:nth-of-type(14) :is(th, td):nth-child(3) { min-width: 4.5rem; white-space: nowrap; }
+.vp-doc._clock_api table:nth-of-type(14) :is(th, td):nth-child(2),
+.vp-doc._clock_api table:nth-of-type(14) :is(th, td):nth-child(4) { min-width: 9rem; white-space: nowrap; }
 
 /* 桌面端横向滚动时固定首列，始终保留当前字段上下文。 */
 @media (min-width: 768px) {
