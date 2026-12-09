@@ -26,7 +26,7 @@ import ApiLayoutControls from './.vitepress/components/ApiLayoutControls.vue'
 | 类别 | 服务位置 | 基础地址 | 响应格式 | CORS | 主要用途 |
 | --- | --- | --- | --- | --- | --- |
 | 云端发现 API | 公网服务器 | `https://topyuan.top/clock/findapi` | JSON 响应体 | 允许任意来源 `*` | 根据公网出口 IP 获取时钟的局域网 IP |
-| 设备本地 API | 时钟 ESP32 | `http://<时钟的局域网 IP>` | 配置数据位于 HTTP Header，响应体通常为空 | 不返回 CORS Header | 读取配置、修改设置、上传自定义表盘、读取 ADC、重启或清除 Wi-Fi |
+| 设备本地 API | 时钟 ESP32 | `http://<时钟的局域网 IP>` | 配置数据位于 HTTP Header，下载自定义表盘时返回二进制响应体 | 不返回 CORS Header | 读取配置、修改设置、读取或上传自定义表盘、读取 ADC、重启或清除 Wi-Fi |
 
 推荐调用顺序：先请求云端发现 API 获得候选 `localIp`，然后在当前局域网内请求 `http://<localIp>/get` 等API
 
@@ -163,6 +163,7 @@ curl -i https://topyuan.top/clock/findapi
 | `GET` | `/read?pin=<GPIO>` | 读取指定 GPIO 的 ADC 值 | `204`，结果位于响应 Header `pin` |
 | `POST` | `/restart` | 立即重启设备 | `204`，随后连接断开 |
 | `POST` | `/erase` | 清除 Wi-Fi SSID/密码并重启 | `204`，随后连接断开 |
+| `GET` | `/custom-clockface/slot` | 读取 28 号槽位中已保存的自定义表盘 | `200`，响应体为 `.cwf` 字节。空槽返回 `204` |
 | `POST` | `/custom-clockface/slot` | 上传 `.cwf` 并选中 28 号 Custom 表盘 | `204`，无响应体 |
 | `DELETE` | `/custom-clockface/slot` | 删除已保存的自定义表盘，恢复 28 号 Custom 的默认样式 | `204`，无响应体 |
 
@@ -561,7 +562,32 @@ curl -i -X DELETE http://192.168.1.50/custom-clockface/slot \
 | `403` | `editor_required` | `X-Clockface-Editor` 缺失或值不是 `1` |
 | `507` | `reset_failed` | 时钟未能清除 NVS 中的自定义表盘数据 |
 
-## 12. 表盘编号
+## 12. 读取已保存的自定义表盘 `GET /custom-clockface/slot`
+
+读取 28 号 `Custom` 槽位中已保存的表盘，无论时钟当前显示哪个表盘。读取操作不会切换表盘
+
+### 12.1 请求
+
+- 地址为 `http://<时钟的局域网 IP>/custom-clockface/slot`
+- 无 Query 参数和请求体，无需 `X-Clockface-Editor` 请求头
+
+```bash
+curl -fsS -D - -o clockface.cwf http://192.168.1.50/custom-clockface/slot
+```
+
+示例会打印响应 Header 并将响应体保存到 `clockface.cwf`。只有返回 `200` 时，输出文件才包含可用的表盘数据
+
+### 12.2 响应
+
+读取接口响应带有 `Cache-Control: no-store`。收到 `200` 时，可将原始字节保存为 `.cwf` 文件，或按照第 10 节的文件格式解析。`Content-Length` 为文件的实际字节数
+
+| 状态码 | 响应体 | 含义 |
+| --- | --- | --- |
+| `200 OK` | 原始 `.cwf` 字节，`Content-Type: application/octet-stream` | 读取成功，文件已通过固件校验 |
+| `204 No Content` | 空 | 槽位没有已保存的自定义表盘，例如从未保存或已恢复默认样式 |
+| `500 Internal Server Error` | `read_failed`，`Content-Type: text/plain` | 无法从 NVS 读取表盘，或读取到的数据未通过校验 |
+
+## 13. 表盘编号
 
 | 编号 | 表盘 | 编号 | 表盘 |
 | --- | --- | --- | --- |
@@ -673,10 +699,10 @@ curl -i -X DELETE http://192.168.1.50/custom-clockface/slot \
 .vp-doc._clock_api table:nth-of-type(7) :is(th, td):nth-child(3) { min-width: 4.5rem; white-space: nowrap; }
 .vp-doc._clock_api table:nth-of-type(7) :is(th, td):nth-child(4) { min-width: 14rem; }
 
-.vp-doc._clock_api table:nth-of-type(14) :is(th, td):nth-child(1),
-.vp-doc._clock_api table:nth-of-type(14) :is(th, td):nth-child(3) { min-width: 4.5rem; white-space: nowrap; }
-.vp-doc._clock_api table:nth-of-type(14) :is(th, td):nth-child(2),
-.vp-doc._clock_api table:nth-of-type(14) :is(th, td):nth-child(4) { min-width: 9rem; white-space: nowrap; }
+.vp-doc._clock_api table:nth-of-type(15) :is(th, td):nth-child(1),
+.vp-doc._clock_api table:nth-of-type(15) :is(th, td):nth-child(3) { min-width: 4.5rem; white-space: nowrap; }
+.vp-doc._clock_api table:nth-of-type(15) :is(th, td):nth-child(2),
+.vp-doc._clock_api table:nth-of-type(15) :is(th, td):nth-child(4) { min-width: 9rem; white-space: nowrap; }
 
 /* 桌面端横向滚动时固定首列，始终保留当前字段上下文。 */
 @media (min-width: 768px) {

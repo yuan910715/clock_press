@@ -26,7 +26,7 @@ This document covers two independent API categories:
 | Category | Service Location | Base URL | Response Format | CORS | Primary Use |
 | --- | --- | --- | --- | --- | --- |
 | Cloud Discovery API | Public server | `https://topyuan.top/clock/findapi` | JSON response body | Allows any origin: `*` | Obtain a clock's local IP address by matching its public egress IP |
-| Device API | Clock ESP32 | `http://<clock-local-ip>` | Configuration data in HTTP response headers. The response body is usually empty. | No CORS headers | Read configuration, change settings, upload custom clock faces, read ADC values, restart the device, or erase Wi-Fi credentials |
+| Device API | Clock ESP32 | `http://<clock-local-ip>` | Configuration data is returned in HTTP headers. Custom clock face downloads return a binary response body. | No CORS headers | Read configuration, change settings, read or upload custom clock faces, read ADC values, restart the device, or erase Wi-Fi credentials |
 
 Recommended call sequence: first request the Cloud Discovery API to obtain candidate `localIp` values, then request `http://<localIp>/get` or another Device API endpoint from the current local network.
 
@@ -163,6 +163,7 @@ All paths in the following table are relative to `http://<clock-local-ip>`:
 | `GET` | `/read?pin=<GPIO>` | Read the ADC value of a specified GPIO | `204`; result is in the `pin` response header |
 | `POST` | `/restart` | Restart the device immediately | `204`; the connection then closes |
 | `POST` | `/erase` | Erase the Wi-Fi SSID and password, then restart | `204`; the connection then closes |
+| `GET` | `/custom-clockface/slot` | Read the saved custom clock face from slot 28 | `200` with `.cwf` bytes, or `204` if the slot is empty |
 | `POST` | `/custom-clockface/slot` | Upload a `.cwf` file and select clock face 28 (`Custom`) | `204`, no response body |
 | `DELETE` | `/custom-clockface/slot` | Delete the saved custom clock face and restore the default appearance of clock face 28 (`Custom`) | `204`, no response body |
 
@@ -561,7 +562,32 @@ A successful request returns `204 No Content` with an empty response body. If no
 | `403` | `editor_required` | `X-Clockface-Editor` is missing or its value is invalid. The required value is `1`. |
 | `507` | `reset_failed` | The clock could not clear the custom clock face data from NVS. |
 
-## 12. Clock-Face Numbers
+## 12. Read the Saved Custom Clock Face `GET /custom-clockface/slot`
+
+This endpoint reads the clock face saved in slot 28 (`Custom`) regardless of which clock face is currently displayed. Reading the slot does not change the selected clock face.
+
+### 12.1 Request
+
+- Send the request to `http://<clock-local-ip>/custom-clockface/slot`.
+- No query parameters, request body, or `X-Clockface-Editor` header are required.
+
+```bash
+curl -fsS -D - -o clockface.cwf http://192.168.1.50/custom-clockface/slot
+```
+
+This example prints the response headers and saves the response body to `clockface.cwf`. The output file contains usable clock face data only when the response status is `200`.
+
+### 12.2 Response
+
+Includes `Cache-Control: no-store` in responses from this endpoint. On `200`, you can save the raw bytes as a `.cwf` file or parse them using the format in Section 10. `Content-Length` gives the exact file size in bytes.
+
+| Status | Response Body | Meaning |
+| --- | --- | --- |
+| `200 OK` | Raw `.cwf` bytes with `Content-Type: application/octet-stream` | The firmware retrieved and validated the file. |
+| `204 No Content` | Empty | The slot contains no saved custom clock face. For example, none has been saved or the default appearance was restored. |
+| `500 Internal Server Error` | `read_failed` with `Content-Type: text/plain` | The clock could not read the file from NVS, or the data failed validation. |
+
+## 13. Clock-Face Numbers
 
 | Number | Clock Face | Number | Clock Face |
 | --- | --- | --- | --- |
@@ -673,10 +699,10 @@ A successful request returns `204 No Content` with an empty response body. If no
 .vp-doc._clock_en_api table:nth-of-type(7) :is(th, td):nth-child(3) { min-width: 6rem; white-space: nowrap; }
 .vp-doc._clock_en_api table:nth-of-type(7) :is(th, td):nth-child(4) { min-width: 17rem; }
 
-.vp-doc._clock_en_api table:nth-of-type(14) :is(th, td):nth-child(1),
-.vp-doc._clock_en_api table:nth-of-type(14) :is(th, td):nth-child(3) { min-width: 5rem; white-space: nowrap; }
-.vp-doc._clock_en_api table:nth-of-type(14) :is(th, td):nth-child(2),
-.vp-doc._clock_en_api table:nth-of-type(14) :is(th, td):nth-child(4) { min-width: 9rem; white-space: nowrap; }
+.vp-doc._clock_en_api table:nth-of-type(15) :is(th, td):nth-child(1),
+.vp-doc._clock_en_api table:nth-of-type(15) :is(th, td):nth-child(3) { min-width: 5rem; white-space: nowrap; }
+.vp-doc._clock_en_api table:nth-of-type(15) :is(th, td):nth-child(2),
+.vp-doc._clock_en_api table:nth-of-type(15) :is(th, td):nth-child(4) { min-width: 9rem; white-space: nowrap; }
 
 /* Keep the field name visible while a table is scrolled horizontally on desktop. */
 @media (min-width: 768px) {
