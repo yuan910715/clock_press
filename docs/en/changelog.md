@@ -2,6 +2,9 @@
 
 ## Changelog for tutorial
 
+### 2026.12.12 v2.2  
+- Add API:External Display
+
 ### 2026.12.8 v2.1
 - Custom clock face API
 
@@ -41,6 +44,9 @@
 - First written
 
 ## Changelog for firmware
+
+### 2026.12.12  v4.5
+- Add External Display
 
 ### 2026.12.2  v4.4
 - Add clockface:Custom

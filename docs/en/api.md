@@ -166,6 +166,9 @@ All paths in the following table are relative to `http://<clock-local-ip>`:
 | `GET` | `/custom-clockface/slot` | Read the saved custom clock face from slot 28 | `200` with `.cwf` bytes, or `204` if the slot is empty |
 | `POST` | `/custom-clockface/slot` | Upload a `.cwf` file and select clock face 28 (`Custom`) | `204`, no response body |
 | `DELETE` | `/custom-clockface/slot` | Delete the saved custom clock face and restore the default appearance of clock face 28 (`Custom`) | `204`, no response body |
+| `PUT` | `/display/frame` | Display an external pixel frame and renew its timeout | `204`, no response body |
+| `POST` | `/display/heartbeat` | Renew the current external frame with an empty request | `204`, no response body |
+| `DELETE` | `/display/frame` | Exit external display and restore the clock face | `204`, no response body |
 
 ### 3.4 Important Compatibility Notes
 
@@ -175,6 +178,17 @@ All paths in the following table are relative to `http://<clock-local-ip>`:
 4. `/set` does not return per-field validation results. Unknown fields are ignored; some invalid numeric values are corrected, while others may be converted to `0` or truncated. Call `/get` after writing to verify the effective values.
 5. A `+` in form data is interpreted as a space. For example, the `+8:00` time-zone offset must be encoded as `%2B8%3A00`. Use `curl --data-urlencode` to encode values automatically.
 6. `/set` supports partial updates: omitted fields remain unchanged. Fields whose values are empty strings are also treated as omitted, so the current API cannot clear a string-valued setting.
+
+### 3.5 External Display
+
+Send `PUT /display/frame` with `Content-Type: application/octet-stream` and `Content-Length: 8192`. The body contains 64 × 64 RGB565 pixels in row order from the top left, with one little-endian `uint16` per pixel. The device enters external display mode when it receives the complete frame.
+
+The optional `X-Display-Clock` header takes `x,y,font,layout,backing,color,backingColor` as decimal integers. Use the values from section 10. For example, `32,54,1,0,3,65535,0` displays a single line of white hours and minutes over a small black backing near the bottom. Omit the header or set it to `off` to disable the overlay and render the time in the frame yourself.
+When the minute changes, the device redraws only the clock area and rolls the changed digits over 420 milliseconds.
+
+Each successful frame upload or heartbeat renews the 120-second timeout from receipt. The client chooses the heartbeat interval. On expiry, the device restores the clock face and returns `409` for further heartbeats until a new frame arrives. The frame and timeout are stored in RAM.
+
+Nighttime blanking and the large clock take precedence. The device continues accepting frames and heartbeats, and displays the latest frame on leaving night mode if it is still valid.
 
 ## 4. Read All Configuration: `GET /get`
 
